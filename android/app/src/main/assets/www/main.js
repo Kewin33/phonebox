@@ -2524,7 +2524,8 @@ export function openOverview() {
   // the phone's own Phone bridge screen (clipboard sharing with a Mac): only inside the Android app, and only when the agent
   // says it has a bridge (macOS). A Windows or Linux agent, or one from before the bridge, sends no such flag: no button.
   const ob = $('ovBridge');
-  ob.hidden = PREVIEW || !bridge?.openBridge || cfg.bridge?.supported !== true;
+  // also on Windows and Linux: the screen holds the phone-only "Hey Claude" wake word switch
+  ob.hidden = PREVIEW || !bridge?.openBridge;
   ob.replaceChildren(icon('smartphone', 'm'), t('s.bridge.title'));
   // the computer's address on this Wi-Fi: typed, or searched for (only inside the Android app)
   const oc = $('ovConn');

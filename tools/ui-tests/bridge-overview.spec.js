@@ -40,14 +40,14 @@ test('the overview offers Phone bridge inside the app when the agent has a bridg
   await expect(page.locator('#overview')).toBeHidden();
 });
 
-test('a Windows or Linux agent has no bridge, so there is no Phone bridge button', async ({ page }) => {
+test('a Windows or Linux agent still gets the button: the screen holds the phone-only Hey Claude switch', async ({ page }) => {
   await openPanel(page, { bridge: { clipboard: false, supported: false } });
-  await expect(page.locator('#ovBridge')).toBeHidden();
+  await expect(page.locator('#ovBridge')).toBeVisible();
 });
 
-test('an agent from before the bridge says nothing about it, so there is no Phone bridge button', async ({ page }) => {
+test('an agent from before the bridge says nothing about it, and the button is still there', async ({ page }) => {
   await openPanel(page);
-  await expect(page.locator('#ovBridge')).toBeHidden();
+  await expect(page.locator('#ovBridge')).toBeVisible();
 });
 
 test('without the app there is no Phone bridge button, whatever the agent says', async ({ page }) => {
