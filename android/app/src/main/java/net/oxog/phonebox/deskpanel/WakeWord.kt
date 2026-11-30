@@ -142,7 +142,7 @@ class WakeWord(private val activity: Activity) {
         fun setEnabled(context: Context, on: Boolean) { prefs(context).edit().putBoolean("on", on).apply() }
 
         /** "hey claude" and the near misses the small model hears for the name. */
-        private val PHRASE = Regex("\b(hey|hi|hay|he|a|okay)\s+(claude|claud|cloud|clouds|clod|clawed|claw|clown|code|load|lord|clyde|globe)\b")
+        private val PHRASE = Regex("""\b(hey|hi|hay|he|a|okay)\s+(claude|claud|cloud|clouds|clod|clawed|claw|clown|code|load|lord|clyde|globe)\b""")
         fun matches(text: String): Boolean = PHRASE.containsMatchIn(text.lowercase())
 
         private fun modelDir(context: Context) = File(context.filesDir, "vosk-model")
