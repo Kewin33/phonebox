@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
 /**
- * "Hey Claude": while the panel is on screen (and the switch on the Phone bridge screen is on), listens offline with Vosk
+ * "Hey Computer": while the panel is on screen (and the switch on the Phone bridge screen is on), listens offline with Vosk
  * for the wake phrase and then opens the phone's default digital assistant. The microphone is used only between
  * [resume] and [pause] (MainActivity's onResume / onPause), never behind another app or a dark screen.
  *
@@ -79,9 +79,9 @@ class WakeWord(private val activity: Activity) {
 
     private fun start(m: Model) {
         try {
-            // free recognition: the small model has no "claude" in its vocabulary, so a grammar with it turns everything
-            // into [unk]; [matches] accepts what the name sounds like to it ("hey cloud", "hey clod", …)
-            val rec = Recognizer(m, SAMPLE_RATE)
+            // a tiny grammar of words the small English model knows ("claude" is not among them, it turned every
+            // phrase into [unk]); everything else is heard as [unk], so nothing but the wake phrase becomes text
+            val rec = Recognizer(m, SAMPLE_RATE, "[\"hey computer\", \"okay computer\", \"[unk]\"]")
             val s = SpeechService(rec, SAMPLE_RATE)
             s.startListening(object : RecognitionListener {
                 override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
@@ -91,7 +91,7 @@ class WakeWord(private val activity: Activity) {
                 override fun onTimeout() {}
             })
             service = s
-            status = "listening for “Hey Claude”"
+            status = "listening for “Hey Computer”"
         } catch (e: Throwable) {
             Log.w(TAG, "wake word could not start", e)
             status = "start error: " + (e.message ?: e.javaClass.simpleName)
@@ -141,9 +141,8 @@ class WakeWord(private val activity: Activity) {
         fun enabled(context: Context): Boolean = prefs(context).getBoolean("on", false)
         fun setEnabled(context: Context, on: Boolean) { prefs(context).edit().putBoolean("on", on).apply() }
 
-        /** "hey claude" and the near misses the small model hears for the name. */
-        private val PHRASE = Regex("""\b(hey|hi|hay|he|a|okay)\s+(claude|claud|cloud|clouds|clod|clawed|claw|clown|code|load|lord|clyde|globe)\b""")
-        fun matches(text: String): Boolean = PHRASE.containsMatchIn(text.lowercase())
+        /** The wake phrase: "hey computer" (or "okay computer"). */
+        fun matches(text: String): Boolean = text.lowercase().contains("computer")
 
         private fun modelDir(context: Context) = File(context.filesDir, "vosk-model")
 

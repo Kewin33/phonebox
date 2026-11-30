@@ -56,6 +56,6 @@
     <string name="bridge_confirm_more">More text follows that is not shown (characters: %1$s, lines: %2$s).</string>
     <string name="bridge_pair_again">The Mac no longer knows this phone: connect it by USB once, or pair again.</string>
     <string name="bridge_send_unknown">No answer from the Mac: the text may have arrived. Check on the Mac before sending it again.</string>
-    <string name="wake_switch" tools:ignore="MissingTranslation">“Hey Claude” wake word</string>
-    <string name="wake_help" tools:ignore="MissingTranslation">While the panel is on screen, saying “Hey Claude” opens the phone’s digital assistant (choose Claude in Android’s settings). Recognition runs offline on the phone; the English speech model (about 40 MB) is downloaded once. The microphone is off whenever the panel is not on screen.</string>
+    <string name="wake_switch" tools:ignore="MissingTranslation">“Hey Computer” wake word</string>
+    <string name="wake_help" tools:ignore="MissingTranslation">While the panel is on screen, saying “Hey Computer” opens the phone’s digital assistant (choose Claude in Android’s settings). Recognition runs offline on the phone; the English speech model (about 40 MB) is downloaded once. The microphone is off whenever the panel is not on screen.</string>
 </resources>
