@@ -79,7 +79,8 @@ class MainActivity : Activity(), SensorEventListener {
     }
     // Set first in onDestroy: dictation and stream callbacks already queued on the UI thread then skip the destroyed WebView.
     private var destroyed = false
-    private val dictation by lazy { Dictation(this) { script -> if (!destroyed) web.evaluateJavascript(script, null) } }
+    private val dictation by lazy { Dictation(this, { script -> if (!destroyed) web.evaluateJavascript(script, null) }) { wakeWord.hold(false) } }
+    private val wakeWord by lazy { WakeWord(this) }
     private lateinit var link: AgentLink
     private lateinit var stream: AgentStream
     @Volatile private var resumed = false
@@ -761,6 +762,7 @@ class MainActivity : Activity(), SensorEventListener {
         super.onResume()
         ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
         if (!hasWeb) return
+        wakeWord.resume() // "Hey Claude": listens only while the panel is on screen and its switch is on
         resumed = true
         if (standbyMode != "off") {
             standbyHandler.removeCallbacks(standbyTick)
@@ -800,6 +802,7 @@ class MainActivity : Activity(), SensorEventListener {
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
         dictation.cancel(0) // the microphone is never left open behind another app or a dark screen
+        wakeWord.pause()
         sensors?.unregisterListener(this)
         stream.stop()
         // WebView.onPause() leaves JavaScript running: tell the panel to stop polling and refreshing while nobody sees it
@@ -821,6 +824,7 @@ class MainActivity : Activity(), SensorEventListener {
         standbyScreenReceiver?.let { runCatching { unregisterReceiver(it) } }
         standbyProbes.shutdownNow()
         dictation.cancel(0)
+        wakeWord.destroy()
         sensors?.unregisterListener(this)
         stream.stop()
         link.trackpadSocket.close()
@@ -1203,7 +1207,7 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun listen(key: String, lang: String, offline: Boolean): Int =
-            if (!ok(key)) 0 else dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
+            if (!ok(key)) 0 else { wakeWord.hold(true); dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline) }
 
         @JavascriptInterface
         fun stopListening(key: String, id: Int) { if (ok(key) && id > 0) dictation.stop(id) }

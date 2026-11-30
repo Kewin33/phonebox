@@ -212,6 +212,15 @@ class BridgeActivity : Activity() {
             statusRow({ mediaDot = it }, { mediaStatus = it }),
             primaryButton(getString(R.string.bridge_access_button)) { openNotificationAccess() },
         ), 12)
+        // ---- "Hey Claude": the wake phrase opens the phone's digital assistant while the panel is on screen
+        add(card(
+            switchRow(getString(R.string.wake_switch), WakeWord.enabled(this)) { on ->
+                WakeWord.setEnabled(this, on)
+                if (on && Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+            },
+            label(getString(R.string.wake_help), 13f, mutedColor),
+        ), 12)
         // the scroll view, not the column, keeps clear of the bars: with the padding on the column the cards scroll up under the clock
         val scroll = ScrollView(this).apply { setBackgroundColor(theme.page); isFillViewport = true; addView(column) }
         theme.keepClearOfSystemBars(scroll)

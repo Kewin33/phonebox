@@ -50,4 +50,6 @@
     <string name="bridge_last_off">Letzte Benachrichtigung: Der Benachrichtigungs-Schalter des Macs ist aus</string>
     <string name="bridge_last_failed">Die letzte Benachrichtigung hat den Mac nicht erreicht; sie wird zwei Minuten aufbewahrt</string>
     <string name="bridge_access_idle">Der Zugriff auf Benachrichtigungen ist erlaubt, aber Android hat den Listener noch nicht gestartet. Öffne diesen Bildschirm erneut oder prüfe die Akku-Einstellung von PhoneBox.</string>
+    <string name="wake_switch">Weckwort „Hey Claude“</string>
+    <string name="wake_help">Solange das Panel zu sehen ist, öffnet „Hey Claude“ den digitalen Assistenten des Handys (in den Android-Einstellungen Claude wählen). Die Erkennung läuft offline auf dem Handy; das englische Sprachmodell (ca. 40 MB) wird einmal heruntergeladen. Ist das Panel nicht zu sehen, ist das Mikrofon aus.</string>
 </resources>
