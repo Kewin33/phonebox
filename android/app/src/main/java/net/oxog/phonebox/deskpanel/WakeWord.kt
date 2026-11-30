@@ -47,7 +47,11 @@ class WakeWord(private val activity: Activity) {
 
     private fun update() = main.post {
         val shouldRun = wanted && !held && enabled(activity) && granted()
-        if (!shouldRun) { stop(); return@post }
+        if (!shouldRun) {
+            stop()
+            status = when { !enabled(activity) -> "off"; !granted() -> "no microphone permission"; held -> "paused (dictation)"; else -> "paused (panel not on screen)" }
+            return@post
+        }
         if (service != null) return@post
         val m = model
         if (m != null) start(m) else loadModel()
@@ -60,13 +64,14 @@ class WakeWord(private val activity: Activity) {
     private fun loadModel() {
         if (loading) return
         loading = true
+        status = "loading the speech model…"
         io.execute {
             val loaded = try {
                 val dir = modelDir(activity)
-                if (!File(dir, "am").exists()) download(dir)
+                if (!File(dir, "am").exists()) { status = "downloading the speech model (~40 MB)…"; download(dir) }
                 Model(dir.absolutePath)
             } catch (e: Throwable) {
-                Log.w(TAG, "wake word model unavailable", e); null
+                Log.w(TAG, "wake word model unavailable", e); status = "model error: " + (e.message ?: e.javaClass.simpleName); null
             }
             main.post { loading = false; model = loaded; if (loaded != null) update() }
         }
@@ -81,23 +86,26 @@ class WakeWord(private val activity: Activity) {
                 override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
                 override fun onResult(hypothesis: String?) = check(hypothesis, "text")
                 override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
-                override fun onError(exception: Exception?) { Log.w(TAG, "wake word error", exception); stop() }
+                override fun onError(exception: Exception?) { Log.w(TAG, "wake word error", exception); status = "microphone error: " + (exception?.message ?: "?"); stop() }
                 override fun onTimeout() {}
             })
             service = s
+            status = "listening for “Hey Claude”"
         } catch (e: Throwable) {
             Log.w(TAG, "wake word could not start", e)
+            status = "start error: " + (e.message ?: e.javaClass.simpleName)
             stop()
         }
     }
 
     private fun check(hypothesis: String?, field: String) {
         val text = try { JSONObject(hypothesis ?: return).optString(field) } catch (_: Exception) { return }
+        if (text.isNotBlank()) heard = text
         if (!matches(text)) return
         val now = System.currentTimeMillis()
         if (now - lastFire < 3000) return
         lastFire = now
-        main.post { stop(); openAssistant() }
+        main.post { stop(); status = "heard it, opening the assistant"; openAssistant() }
     }
 
     private fun openAssistant() {
@@ -120,6 +128,11 @@ class WakeWord(private val activity: Activity) {
 
     companion object {
         private const val TAG = "WakeWord"
+
+        /** What the wake word is doing now, shown on the Phone bridge screen. In memory only. */
+        @Volatile var status: String = "off"
+        /** The last words the grammar matched (a phrase or [unk]), for the screen. */
+        @Volatile var heard: String = ""
         private const val SAMPLE_RATE = 16000f
         private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 
