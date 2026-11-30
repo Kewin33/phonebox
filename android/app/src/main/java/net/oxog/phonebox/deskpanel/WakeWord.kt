@@ -79,8 +79,9 @@ class WakeWord(private val activity: Activity) {
 
     private fun start(m: Model) {
         try {
-            val grammar = "[\"hey claude\", \"hey cloud\", \"hi claude\", \"[unk]\"]"
-            val rec = Recognizer(m, SAMPLE_RATE, grammar)
+            // free recognition: the small model has no "claude" in its vocabulary, so a grammar with it turns everything
+            // into [unk]; [matches] accepts what the name sounds like to it ("hey cloud", "hey clod", …)
+            val rec = Recognizer(m, SAMPLE_RATE)
             val s = SpeechService(rec, SAMPLE_RATE)
             s.startListening(object : RecognitionListener {
                 override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
@@ -141,10 +142,8 @@ class WakeWord(private val activity: Activity) {
         fun setEnabled(context: Context, on: Boolean) { prefs(context).edit().putBoolean("on", on).apply() }
 
         /** "hey claude" and the near misses the small model hears for the name. */
-        fun matches(text: String): Boolean {
-            val t = text.lowercase().trim()
-            return t.contains("claude") || t.contains("hey cloud") || t.contains("hi cloud")
-        }
+        private val PHRASE = Regex("\b(hey|hi|hay|he|a|okay)\s+(claude|claud|cloud|clouds|clod|clawed|claw|clown|code|load|lord|clyde|globe)\b")
+        fun matches(text: String): Boolean = PHRASE.containsMatchIn(text.lowercase())
 
         private fun modelDir(context: Context) = File(context.filesDir, "vosk-model")
 
