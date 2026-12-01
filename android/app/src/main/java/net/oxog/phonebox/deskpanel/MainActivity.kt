@@ -1096,16 +1096,7 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun openPhoneHome(key: String) {
             if (!ok(key)) return
-            runOnUiThread {
-                val homes = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-                    .map { it.activityInfo }.filter { it.packageName != packageName }
-                val other = homes.firstOrNull { (it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 } ?: homes.firstOrNull()
-                    ?: return@runOnUiThread
-                try {
-                    startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                        .setClassName(other.packageName, other.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Exception) {}
-            }
+            runOnUiThread { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
         }
 
         /** The panel's overview button: opens the phone's own Phone bridge screen. */

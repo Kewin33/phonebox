@@ -92,6 +92,9 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Fork: the app drawer behind the overview's Apps button -->
+        <activity android:name=".AppsActivity" android:exported="false" android:label="Apps" android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Phone bridge screen: the switches and status. Opened by the panel and the service's notification. -->
         <activity
             android:name=".BridgeActivity"
