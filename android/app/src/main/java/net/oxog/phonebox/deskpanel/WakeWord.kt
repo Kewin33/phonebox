@@ -81,6 +81,10 @@ class WakeWord(private val activity: Activity) {
                         got += n
                     }
                     if (!running) break
+                    var sum = 0.0
+                    for (v in chunk) sum += v.toDouble() * v
+                    level = Math.sqrt(sum / CHUNK).toInt()
+                    chunks++
                     val score = it.process(chunk)
                     if (score > best) best = score
                     if (score >= THRESHOLD) {
@@ -96,7 +100,8 @@ class WakeWord(private val activity: Activity) {
             }
         } catch (e: Throwable) {
             Log.w(TAG, "wake word stopped", e)
-            status = "error: " + (e.message ?: e.javaClass.simpleName)
+            lastError = e.javaClass.simpleName + ": " + (e.message ?: "")
+            status = "error: " + lastError
         } finally {
             rec?.let { runCatching { it.stop() }; it.release() }
         }
@@ -208,6 +213,10 @@ class WakeWord(private val activity: Activity) {
         @Volatile var heard: String = ""
         /** The highest score since the app started, to judge the threshold. */
         @Volatile var best: Float = 0f
+        /** Diagnostics for the screen: 80 ms chunks scored, the microphone's last RMS level, the last failure. */
+        @Volatile var chunks: Long = 0
+        @Volatile var level: Int = 0
+        @Volatile var lastError: String = ""
 
         private fun prefs(context: Context) = context.getSharedPreferences("wakeword", Context.MODE_PRIVATE)
         fun enabled(context: Context): Boolean = prefs(context).getBoolean("on", false)

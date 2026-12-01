@@ -21,6 +21,8 @@ android {
         versionCode = 58 * 1000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "0.10.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // fork: the phone is arm64; leaving out the other ABIs keeps ONNX Runtime from tripling the APK
+        if (System.getenv("PHONEBOX_FORK_ABI") != null) ndk { abiFilters += System.getenv("PHONEBOX_FORK_ABI")!! }
     }
 
     signingConfigs {
