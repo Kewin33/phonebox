@@ -27,6 +27,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- fork: "Hey Claude" → laptop reads the reply aloud -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- fork: the overview's Apps button opens the phone's own launcher -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

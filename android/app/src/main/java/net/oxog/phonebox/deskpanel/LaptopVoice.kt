@@ -13,36 +13,46 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 
 /**
- * "Hey Claude" → laptop: instead of opening the phone's assistant, the wake word (or the Hey Claude widget) hands over
+ * "Hey Claude" → laptop: instead of opening the phone's assistant, the wake word (or the Hey Claude key) hands over
  * here when a laptop address is set on the Phone bridge screen. A soft ping says the phone listens; one request is
  * heard with the phone's speech recognizer, sent as plain text to that address (claude-voice's phone_bridge.py, over
- * Tailscale or the home network), and what was said plus the reply show in a box at the bottom of the panel.
- * After a reply it pings and listens once more for a follow-up question; silence ends the conversation.
- * Tap the box to close it (and stop listening).
+ * Tailscale or the home network), and what was said plus the reply show in a box at the bottom of the panel while
+ * the reply is read aloud. Then it pings and listens once more for a follow-up question; silence ends the conversation.
+ * Tap the box to close it (stops listening and speaking).
+ *
+ * While Claude works in other apps this app is in the background and the system may cut its connection; the request
+ * carries an id, so it is simply asked again once the panel is back in front and the laptop answers from its result.
  *
  * [onDone] runs when the conversation is over (the wake word takes the microphone back). Nothing is stored but the address.
  */
 class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var busy = false          // a conversation is running (listening or waiting for the laptop)
+    @Volatile private var busy = false // a conversation is running (listening, waiting for the laptop or speaking)
     private var box: TextView? = null
     private var shown = ""            // the last exchange, kept on screen while listening for a follow-up
     private val hide = Runnable { box?.let { (it.parent as? ViewGroup)?.removeView(it) }; box = null; shown = "" }
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
 
     /** Takes over after the wake word; false when no laptop address is set (the assistant opens as before). */
     fun takeOver(): Boolean {
         if (busy) return true
         if (address(activity).isBlank() || !SpeechRecognizer.isRecognitionAvailable(activity)) return false
+        if (tts == null) tts = TextToSpeech(activity.applicationContext) { ttsReady = it == TextToSpeech.SUCCESS }
         busy = true
         shown = ""
         listen(followUp = false)
@@ -53,7 +63,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         show(prefix() + "🎙")
         ping()
         // start after the ping, so the recognizer does not hear it
-        main.postDelayed({ if (busy) startRecognizer(followUp) }, 250)
+        main.postDelayed({ if (busy) startRecognizer(followUp) }, 400)
     }
 
     private fun startRecognizer(followUp: Boolean) {
@@ -83,30 +93,56 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
 
     private fun send(said: String) {
         show("„$said“\n\n…")
-        val url = address(activity)
+        val url = address(activity) + "?id=" + UUID.randomUUID()
         Thread {
-            val reply = try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 5_000
-                c.readTimeout = 300_000   // Claude may work on the phone for a while
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                c.outputStream.use { it.write(said.toByteArray()) }
-                val stream = if (c.responseCode < 400) c.inputStream else c.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-                runCatching { JSONObject(body).getString("reply") }.getOrDefault("HTTP ${c.responseCode}")
-            } catch (e: Exception) {
-                "Laptop not reachable (${e.javaClass.simpleName})"
+            var reply = ""
+            for (attempt in 1..5) {
+                if (!busy) return@Thread
+                try {
+                    reply = post(url, said)
+                    break
+                } catch (e: IOException) {
+                    reply = "Laptop not reachable (${e.javaClass.simpleName})"
+                    // in the background the connection is cut: ask again (same id) once the panel is in front
+                    Thread.sleep(1_000)
+                    var waited = 0
+                    while (busy && !activity.hasWindowFocus() && waited < 300) { Thread.sleep(1_000); waited++ }
+                }
             }
             main.post {
                 if (!busy) return@post
                 shown = "„$said“\n\n$reply"
                 show(shown)
-                // the laptop switches the phone back to the panel; listen for a follow-up once it is in front again
-                main.postDelayed({ if (busy) { if (activity.hasWindowFocus()) listen(followUp = true) else end(true) } }, 900)
+                speak(reply) { if (busy) { if (activity.hasWindowFocus()) listen(followUp = true) else end(true) } }
             }
         }.start()
+    }
+
+    private fun post(url: String, said: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 5_000
+        c.readTimeout = 600_000   // Claude may work on the phone for a while
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+        c.outputStream.use { it.write(said.toByteArray()) }
+        val stream = if (c.responseCode < 400) c.inputStream else c.errorStream
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        return runCatching { JSONObject(body).getString("reply") }.getOrDefault("HTTP ${c.responseCode}")
+    }
+
+    /** Reads [text] aloud, then runs [then] (also when there is no text-to-speech). */
+    private fun speak(text: String, then: () -> Unit) {
+        val t = tts
+        if (t == null || !ttsReady) { then(); return }
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { main.post(then) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { main.post(then) }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post(then) }
+        })
+        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply") != TextToSpeech.SUCCESS) then()
     }
 
     /** The conversation is over; [keep] leaves the last exchange on screen for a while. */
@@ -121,6 +157,8 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
     /** Panel paused (screen off, another app): stop listening; a request already sent still shows its reply later. */
     fun cancel() { if (recognizer != null) { release(); end(true) } }
 
+    fun shutdown() { tts?.shutdown(); tts = null }
+
     private fun prefix() = if (shown.isBlank()) "" else "$shown\n\n"
 
     private fun show(text: String) {
@@ -131,7 +169,14 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
             val pad = (16 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply { setColor(0xE0202020.toInt()); cornerRadius = pad.toFloat() }
-            setOnClickListener { if (recognizer != null) { release(); busy = false; onDone() }; hide.run() }
+            setOnClickListener {
+                val wasBusy = busy
+                busy = false
+                release()
+                tts?.stop()
+                hide.run()
+                if (wasBusy) onDone()
+            }
             (activity.findViewById<ViewGroup>(android.R.id.content)).addView(this, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(pad, pad, pad, pad * 2) })
             box = this
@@ -145,27 +190,28 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         private const val SHOW_MS = 60_000L
         private const val RATE = 22050
 
-        /** A soft "ping": a quiet 1 kHz sine with a short attack and a smooth decay, ~0.25 s. */
+        /** A soft "ping": a 1 kHz sine with a short attack and a smooth decay, ~0.3 s. */
         private val PING: ShortArray by lazy {
-            val n = RATE / 4
+            val n = RATE * 3 / 10
             ShortArray(n) { i ->
                 val t = i.toDouble() / RATE
-                val env = Math.min(1.0, t / 0.008) * Math.exp(-t * 14)
-                (Math.sin(2 * Math.PI * 1046.5 * t) * env * 0.22 * Short.MAX_VALUE).toInt().toShort()
+                val env = Math.min(1.0, t / 0.008) * Math.exp(-t * 12)
+                (Math.sin(2 * Math.PI * 1046.5 * t) * env * 0.35 * Short.MAX_VALUE).toInt().toShort()
             }
         }
 
+        // media volume (like the spoken reply): the system/notification volume is often muted or silenced by the recognizer
         private fun ping() = runCatching {
             if (android.os.Build.VERSION.SDK_INT < 23) return@runCatching // AudioTrack.Builder; no ping on Android 5
             val track = AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                 .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(PING.size * 2).build()
             track.write(PING, 0, PING.size)
             track.play()
-            Handler(Looper.getMainLooper()).postDelayed({ track.release() }, 600)
+            Handler(Looper.getMainLooper()).postDelayed({ track.release() }, 800)
         }
 
         private fun prefs(context: Context) = context.getSharedPreferences("wakeword", Context.MODE_PRIVATE)

@@ -832,6 +832,7 @@ class MainActivity : Activity(), SensorEventListener {
         standbyProbes.shutdownNow()
         dictation.cancel(0)
         wakeWord.destroy()
+        laptopVoice.shutdown()
         sensors?.unregisterListener(this)
         stream.stop()
         link.trackpadSocket.close()
