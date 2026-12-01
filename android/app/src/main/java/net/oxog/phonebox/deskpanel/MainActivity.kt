@@ -763,6 +763,11 @@ class MainActivity : Activity(), SensorEventListener {
         ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
         if (!hasWeb) return
         wakeWord.resume() // "Hey Claude": listens only while the panel is on screen and its switch is on
+        // fork: a pin left over from earlier (Android keeps it across reinstalls) would stop the assistant from opening
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) stopLockTask()
+        } catch (_: Exception) {}
         resumed = true
         if (standbyMode != "off") {
             standbyHandler.removeCallbacks(standbyTick)
@@ -1119,7 +1124,8 @@ class MainActivity : Activity(), SensorEventListener {
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val pinned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
                     else @Suppress("DEPRECATION") am.isInLockTaskMode
-                try { if (on && !pinned) startLockTask() else if (!on && pinned) stopLockTask() } catch (_: Exception) {}
+                // fork: the wake word has to open the assistant, which a pinned panel would block, so never pin
+                try { if (pinned) stopLockTask() } catch (_: Exception) {}
             }
         }
 
