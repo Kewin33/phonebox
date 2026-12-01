@@ -1089,6 +1089,25 @@ class MainActivity : Activity(), SensorEventListener {
             .put("proximity", sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null)
             .toString()
 
+        /**
+         * Fork: the overview's "Apps" button. With the panel set as the phone's home app this opens the phone's own
+         * launcher (any other HOME activity, the system one first), where all the other apps are.
+         */
+        @JavascriptInterface
+        fun openPhoneHome(key: String) {
+            if (!ok(key)) return
+            runOnUiThread {
+                val homes = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+                    .map { it.activityInfo }.filter { it.packageName != packageName }
+                val other = homes.firstOrNull { (it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 } ?: homes.firstOrNull()
+                    ?: return@runOnUiThread
+                try {
+                    startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .setClassName(other.packageName, other.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {}
+            }
+        }
+
         /** The panel's overview button: opens the phone's own Phone bridge screen. */
         @JavascriptInterface
         fun openBridge(key: String) {
