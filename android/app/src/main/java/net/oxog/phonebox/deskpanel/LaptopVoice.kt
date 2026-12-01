@@ -15,6 +15,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -140,10 +141,10 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
      */
     private fun pickVoice() = runCatching {
         val t = tts ?: return@runCatching
-        val lang = java.util.Locale.getDefault().language
-        t.voices?.filter { it.locale.language == lang && !it.features.contains("notInstalled") }
-            ?.maxWithOrNull(compareBy({ FEMALE.containsMatchIn(it.name) }, { it.quality }, { it.isNetworkConnectionRequired }, { !it.name.contains("-local") }))
-            ?.let { t.voice = it }
+        val voices = germanVoices(t)
+        val chosen = voices.firstOrNull { it.name == voiceName(activity) }   // the one picked with the Stimme button
+            ?: voices.maxWithOrNull(compareBy({ FEMALE.containsMatchIn(it.name) }, { it.quality }, { it.isNetworkConnectionRequired }, { !it.name.contains("-local") }))
+        chosen?.let { t.voice = it }
     }
 
     /** Reads [text] aloud, then runs [then] (also when there is no text-to-speech). */
@@ -250,6 +251,33 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         }
 
         private fun prefs(context: Context) = context.getSharedPreferences("wakeword", Context.MODE_PRIVATE)
+        private const val VOICE_PREF = "voice"
+        private fun germanVoices(t: TextToSpeech): List<Voice> =
+            t.voices?.filter { it.locale.language == "de" && !it.features.contains("notInstalled") }?.sortedBy { it.name }.orEmpty()
+
+        fun voiceName(context: Context): String = prefs(context).getString(VOICE_PREF, "") ?: ""
+        fun voiceLabel(context: Context): String = "Stimme: " + voiceName(context).ifBlank { "Standard" } + " (tippen zum Wechseln)"
+
+        /** Speaks a sample in the next German voice and keeps it; [show] gets the button text (called on the TTS thread). */
+        fun tryNextVoice(context: Context, show: (String) -> Unit) {
+            lateinit var engine: TextToSpeech
+            engine = TextToSpeech(context.applicationContext) { status ->
+                val voices = if (status == TextToSpeech.SUCCESS) germanVoices(engine) else emptyList()
+                if (voices.isEmpty()) { show("Keine deutsche Stimme installiert"); engine.shutdown(); return@TextToSpeech }
+                val saved = voiceName(context)
+                val next = voices[(voices.indexOfFirst { it.name == saved } + 1) % voices.size]
+                prefs(context).edit().putString(VOICE_PREF, next.name).apply()
+                engine.voice = next
+                show(voiceLabel(context))
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { engine.shutdown() }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { engine.shutdown() }
+                })
+                engine.speak("Hallo, so klinge ich jetzt.", TextToSpeech.QUEUE_FLUSH, null, "sample")
+            }
+        }
         fun address(context: Context): String = prefs(context).getString("laptop", "") ?: ""
         fun setAddress(context: Context, url: String) { prefs(context).edit().putString("laptop", url.trim()).apply() }
     }

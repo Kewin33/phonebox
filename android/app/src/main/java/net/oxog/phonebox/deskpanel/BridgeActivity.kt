@@ -130,6 +130,8 @@ class BridgeActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    private var voiceButton: Button? = null
+
     private fun secondaryButton(text: String, onClick: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
@@ -195,6 +197,10 @@ class BridgeActivity : Activity() {
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 })
             },
+            // the voice of the reply: each tap speaks a sample in the next German voice and keeps it
+            secondaryButton(LaptopVoice.voiceLabel(this@BridgeActivity)) {
+                LaptopVoice.tryNextVoice(this@BridgeActivity) { text -> runOnUiThread { voiceButton?.text = text } }
+            }.also { voiceButton = it },
         ), 16)
         // ---- the clipboard
         add(card(
