@@ -17,7 +17,8 @@ android {
         applicationId = "net.oxog.phonebox.deskpanel"
         minSdk = 21 // Android 5.0; see CONTRIBUTING.md before changing it
         targetSdk = 35
-        versionCode = 58
+        // fork builds count up with the CI run, so each one installs as an update over the last
+        versionCode = 58 * 1000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "0.10.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -72,9 +73,8 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
-    // "Hey Claude" wake word, offline (WakeWord.kt)
-    implementation("com.alphacephei:vosk-android:0.3.47@aar")
-    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    // "Hey Claude" wake word, offline: openWakeWord's ONNX models (WakeWord.kt)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")

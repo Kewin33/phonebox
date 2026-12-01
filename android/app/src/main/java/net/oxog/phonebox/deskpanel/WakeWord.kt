@@ -1,39 +1,36 @@
 package net.oxog.phonebox.deskpanel
 
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.Executors
-import java.util.zip.ZipInputStream
+import java.nio.FloatBuffer
 
 /**
- * "Hey Computer": while the panel is on screen (and the switch on the Phone bridge screen is on), listens offline with Vosk
- * for the wake phrase and then opens the phone's default digital assistant. The microphone is used only between
- * [resume] and [pause] (MainActivity's onResume / onPause), never behind another app or a dark screen.
+ * "Hey Claude": while the panel is on screen (and the switch on the Phone bridge screen is on), listens offline for the
+ * wake phrase and then opens the phone's default digital assistant. The microphone is used only between [resume] and
+ * [pause] (MainActivity's onResume / onPause), never behind another app or a dark screen.
  *
- * The small English Vosk model (~40 MB) is downloaded once into the app's private files when the switch is turned on.
- * Recognition is limited to a tiny grammar, so nothing but the wake phrase is ever turned into text, and nothing is stored.
+ * Detection is openWakeWord: three small ONNX models shipped in the app's assets (melspectrogram → speech embedding →
+ * a "hey claude" classifier trained for this fork). Audio never leaves the phone, no text is produced, nothing is stored.
  */
 class WakeWord(private val activity: Activity) {
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor()
-    private var model: Model? = null
-    private var service: SpeechService? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var running = false
     private var wanted = false   // the panel is on screen
     private var held = false     // the Dictation widget has the microphone
     private var lastFire = 0L
@@ -42,7 +39,7 @@ class WakeWord(private val activity: Activity) {
     fun pause() { wanted = false; update() }
     fun hold(on: Boolean) { held = on; update() }
 
-    /** Called by the switch: downloads the model if needed. */
+    /** Called by the switch. */
     fun settingsChanged() = update()
 
     private fun update() = main.post {
@@ -52,61 +49,57 @@ class WakeWord(private val activity: Activity) {
             status = when { !enabled(activity) -> "off"; !granted() -> "no microphone permission"; held -> "paused (dictation)"; else -> "paused (panel not on screen)" }
             return@post
         }
-        if (service != null) return@post
-        val m = model
-        if (m != null) start(m) else loadModel()
+        if (worker == null) start()
     }
 
     private fun granted() = Build.VERSION.SDK_INT < 23 ||
         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private var loading = false
-    private fun loadModel() {
-        if (loading) return
-        loading = true
-        status = "loading the speech model…"
-        io.execute {
-            val loaded = try {
-                val dir = modelDir(activity)
-                if (!File(dir, "am").exists()) { status = "downloading the speech model (~40 MB)…"; download(dir) }
-                Model(dir.absolutePath)
-            } catch (e: Throwable) {
-                Log.w(TAG, "wake word model unavailable", e); status = "model error: " + (e.message ?: e.javaClass.simpleName); null
-            }
-            main.post { loading = false; model = loaded; if (loaded != null) update() }
-        }
+    private fun start() {
+        running = true
+        status = "starting…"
+        worker = Thread({ listen() }, "wake-word").also { it.start() }
     }
 
-    private fun start(m: Model) {
+    @SuppressLint("MissingPermission") // checked by granted() before start()
+    private fun listen() {
+        var rec: AudioRecord? = null
         try {
-            // a tiny grammar of words the small English model knows ("claude" is not among them, it turned every
-            // phrase into [unk]); everything else is heard as [unk], so nothing but the wake phrase becomes text
-            val rec = Recognizer(m, SAMPLE_RATE, "[\"hey computer\", \"okay computer\", \"[unk]\"]")
-            val s = SpeechService(rec, SAMPLE_RATE)
-            s.startListening(object : RecognitionListener {
-                override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
-                override fun onResult(hypothesis: String?) = check(hypothesis, "text")
-                override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
-                override fun onError(exception: Exception?) { Log.w(TAG, "wake word error", exception); status = "microphone error: " + (exception?.message ?: "?"); stop() }
-                override fun onTimeout() {}
-            })
-            service = s
-            status = "listening for “Hey Computer”"
+            val detector = Detector(activity)
+            val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4))
+            rec.startRecording()
+            status = "listening for “Hey Claude”"
+            val chunk = ShortArray(CHUNK)
+            detector.use {
+                while (running) {
+                    var got = 0
+                    while (got < CHUNK && running) {
+                        val n = rec.read(chunk, got, CHUNK - got)
+                        if (n < 0) throw IllegalStateException("microphone read $n")
+                        got += n
+                    }
+                    if (!running) break
+                    val score = it.process(chunk)
+                    if (score > best) best = score
+                    if (score >= THRESHOLD) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastFire > 3000) {
+                            lastFire = now
+                            heard = "Hey Claude (%.2f)".format(score)
+                            main.post { stop(); status = "heard it, opening the assistant"; openAssistant() }
+                            break
+                        }
+                    }
+                }
+            }
         } catch (e: Throwable) {
-            Log.w(TAG, "wake word could not start", e)
-            status = "start error: " + (e.message ?: e.javaClass.simpleName)
-            stop()
+            Log.w(TAG, "wake word stopped", e)
+            status = "error: " + (e.message ?: e.javaClass.simpleName)
+        } finally {
+            rec?.let { runCatching { it.stop() }; it.release() }
         }
-    }
-
-    private fun check(hypothesis: String?, field: String) {
-        val text = try { JSONObject(hypothesis ?: return).optString(field) } catch (_: Exception) { return }
-        if (text.isNotBlank()) heard = text
-        if (!matches(text)) return
-        val now = System.currentTimeMillis()
-        if (now - lastFire < 3000) return
-        lastFire = now
-        main.post { stop(); status = "heard it, opening the assistant"; openAssistant() }
     }
 
     private fun openAssistant() {
@@ -121,50 +114,86 @@ class WakeWord(private val activity: Activity) {
     }
 
     private fun stop() {
-        service?.let { runCatching { it.stop(); it.shutdown() } }
-        service = null
+        running = false
+        worker?.let { if (it !== Thread.currentThread()) runCatching { it.join(500) } }
+        worker = null
     }
 
-    fun destroy() { wanted = false; stop(); io.shutdownNow(); model?.close(); model = null }
+    fun destroy() { wanted = false; stop() }
+
+    /**
+     * openWakeWord's streaming pipeline, as in its Python reference: every 80 ms chunk adds melspectrogram frames,
+     * the newest 76 frames become one 96-value speech embedding, and the newest 16 embeddings are scored.
+     */
+    private class Detector(context: Context) : AutoCloseable {
+        private val env = OrtEnvironment.getEnvironment()
+        private fun session(name: String): OrtSession =
+            env.createSession(context.assets.open("wakeword/$name").use { it.readBytes() }, OrtSession.SessionOptions())
+        private val mel = session("melspectrogram.onnx")
+        private val emb = session("embedding_model.onnx")
+        private val cls = session("hey_claude.onnx")
+
+        private val raw = FloatArray(CHUNK + 480)              // this chunk and the 3 frames of overlap before it
+        private val melFrames = ArrayDeque<FloatArray>()       // newest last, each 32 values
+        private val features = ArrayDeque<FloatArray>()        // newest last, each 96 values
+
+        init {
+            // the reference starts with a buffer of ones (76 frames) so the first embeddings exist at once
+            repeat(76) { melFrames.addLast(FloatArray(32) { 1f }) }
+        }
+
+        fun process(chunk: ShortArray): Float {
+            System.arraycopy(raw, CHUNK, raw, 0, 480)
+            for (i in 0 until CHUNK) raw[480 + i] = chunk[i].toFloat()
+            // melspectrogram of the chunk (with overlap): [1, n] → [1, 1, frames, 32], scaled like the reference
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(raw), longArrayOf(1, raw.size.toLong())).use { input ->
+                mel.run(mapOf(mel.inputNames.first() to input)).use { out ->
+                    @Suppress("UNCHECKED_CAST")
+                    val frames = (out[0].value as Array<Array<Array<FloatArray>>>)[0][0]
+                    for (f in frames) { melFrames.addLast(FloatArray(32) { f[it] / 10f + 2f }); if (melFrames.size > 970) melFrames.removeFirst() }
+                }
+            }
+            // one embedding from the newest 76 frames: [1, 76, 32, 1] → [1, 1, 1, 96]
+            val window = FloatArray(76 * 32)
+            val start = melFrames.size - 76
+            for (i in 0 until 76) System.arraycopy(melFrames.elementAt(start + i), 0, window, i * 32, 32)
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(window), longArrayOf(1, 76, 32, 1)).use { input ->
+                emb.run(mapOf(emb.inputNames.first() to input)).use { out ->
+                    @Suppress("UNCHECKED_CAST")
+                    val e = (out[0].value as Array<Array<Array<FloatArray>>>)[0][0][0]
+                    features.addLast(e.copyOf()); if (features.size > 16) features.removeFirst()
+                }
+            }
+            if (features.size < 16) return 0f
+            // the classifier: [1, 16, 96] → [1, 1]
+            val x = FloatArray(16 * 96)
+            features.forEachIndexed { i, f -> System.arraycopy(f, 0, x, i * 96, 96) }
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(x), longArrayOf(1, 16, 96)).use { input ->
+                cls.run(mapOf(cls.inputNames.first() to input)).use { out ->
+                    @Suppress("UNCHECKED_CAST")
+                    return (out[0].value as Array<FloatArray>)[0][0]
+                }
+            }
+        }
+
+        override fun close() { mel.close(); emb.close(); cls.close() }
+    }
 
     companion object {
         private const val TAG = "WakeWord"
+        private const val SAMPLE_RATE = 16000
+        private const val CHUNK = 1280          // 80 ms, openWakeWord's frame
+        private const val THRESHOLD = 0.5f
 
         /** What the wake word is doing now, shown on the Phone bridge screen. In memory only. */
         @Volatile var status: String = "off"
-        /** The last words the grammar matched (a phrase or [unk]), for the screen. */
+        /** The last detection, for the screen. */
         @Volatile var heard: String = ""
-        private const val SAMPLE_RATE = 16000f
-        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        /** The highest score since the app started, to judge the threshold. */
+        @Volatile var best: Float = 0f
 
         private fun prefs(context: Context) = context.getSharedPreferences("wakeword", Context.MODE_PRIVATE)
         fun enabled(context: Context): Boolean = prefs(context).getBoolean("on", false)
         fun setEnabled(context: Context, on: Boolean) { prefs(context).edit().putBoolean("on", on).apply() }
-
-        /** The wake phrase: "hey computer" (or "okay computer"). */
-        fun matches(text: String): Boolean = text.lowercase().contains("computer")
-
-        private fun modelDir(context: Context) = File(context.filesDir, "vosk-model")
-
-        /** Downloads and unpacks the model's zip into [dir], dropping the zip's top folder. */
-        private fun download(dir: File) {
-            val tmp = File(dir.parentFile, "vosk-model.tmp")
-            tmp.deleteRecursively(); tmp.mkdirs()
-            val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
-            conn.connectTimeout = 15000; conn.readTimeout = 30000
-            try {
-                ZipInputStream(conn.inputStream.buffered()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        val rel = entry.name.substringAfter('/', "")
-                        if (rel.isEmpty() || rel.contains("..")) continue
-                        val out = File(tmp, rel)
-                        if (entry.isDirectory) out.mkdirs() else { out.parentFile?.mkdirs(); out.outputStream().use { zip.copyTo(it) } }
-                    }
-                }
-            } finally { conn.disconnect() }
-            dir.deleteRecursively()
-            if (!tmp.renameTo(dir)) throw IllegalStateException("could not move the model into place")
-        }
     }
 }
