@@ -112,6 +112,8 @@ class WakeWord(private val activity: Activity) {
         // ACTION_VOICE_COMMAND is no use here: on MIUI it opens the assistant settings instead.
         val assistant = assistantPackage(activity)
         val tries = listOfNotNull(
+            // the assistant's own "voice mode" app shortcut (Claude: "Sprachmodus starten"), straight into voice mode
+            assistant?.let { voiceShortcut(activity, it) },
             assistant?.let { Intent(Intent.ACTION_ASSIST).setPackage(it) },
             assistant?.let { activity.packageManager.getLaunchIntentForPackage(it) },
             Intent(Intent.ACTION_ASSIST),
@@ -119,11 +121,54 @@ class WakeWord(private val activity: Activity) {
         for (intent in tries) {
             try {
                 activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                opened = intent.action + (intent.dataString?.let { " $it" } ?: "") + (intent.component?.let { " ${it.className}" } ?: "")
                 return
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: SecurityException) {}
+            } catch (e: ActivityNotFoundException) {
+                lastError = "open: " + e.javaClass.simpleName
+            } catch (e: SecurityException) {
+                lastError = "open: SecurityException (${intent.component?.className ?: intent.action})"
+            }
         }
     }
+
+    /**
+     * The static app shortcut of [pkg] whose id or label says voice ("voice", "Sprach"), read from the shortcuts XML
+     * the app declares on its launcher activity — the same entry the launcher shows on a long press.
+     */
+    private fun voiceShortcut(context: Context, pkg: String): Intent? = runCatching {
+        val pm = context.packageManager
+        val launcher = pm.getLaunchIntentForPackage(pkg)?.component ?: return null
+        val info = pm.getActivityInfo(launcher, PackageManager.GET_META_DATA)
+        val parser = info.loadXmlMetaData(pm, "android.app.shortcuts") ?: return null
+        val res = pm.getResourcesForApplication(pkg)
+        val ns = "http://schemas.android.com/apk/res/android"
+        fun text(name: String): String {
+            val id = parser.getAttributeResourceValue(ns, name, 0)
+            return if (id != 0) runCatching { res.getString(id) }.getOrDefault("") else parser.getAttributeValue(ns, name) ?: ""
+        }
+        var voice = false
+        var found: Intent? = null
+        var event = parser.eventType
+        while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && found == null) {
+            if (event == org.xmlpull.v1.XmlPullParser.START_TAG) when (parser.name) {
+                "shortcut" -> {
+                    val label = (text("shortcutId") + " " + text("shortcutShortLabel") + " " + text("shortcutLongLabel")).lowercase()
+                    voice = "voice" in label || "sprach" in label
+                    shortcutSeen = (shortcutSeen + " | " + label.trim()).take(300)
+                }
+                "intent" -> if (voice) {
+                    val i = Intent(parser.getAttributeValue(ns, "action") ?: Intent.ACTION_VIEW)
+                    parser.getAttributeValue(ns, "data")?.let { i.data = android.net.Uri.parse(it) }
+                    val target = parser.getAttributeValue(ns, "targetClass")
+                    i.setPackage(parser.getAttributeValue(ns, "targetPackage") ?: pkg)
+                    if (target != null) i.setClassName(parser.getAttributeValue(ns, "targetPackage") ?: pkg, target)
+                    found = i
+                }
+            }
+            event = parser.next()
+        }
+        found
+    }.onFailure { lastError = "shortcut: " + it.javaClass.simpleName + " " + (it.message ?: "") }.getOrNull()
 
     /** The package of the default digital assistant, from the secure settings Android keeps it in. */
     private fun assistantPackage(context: Context): String? {
@@ -217,6 +262,9 @@ class WakeWord(private val activity: Activity) {
         @Volatile var chunks: Long = 0
         @Volatile var level: Int = 0
         @Volatile var lastError: String = ""
+        /** What the wake word last opened, and the shortcuts it read from the assistant, for the screen. */
+        @Volatile var opened: String = ""
+        @Volatile var shortcutSeen: String = ""
 
         private fun prefs(context: Context) = context.getSharedPreferences("wakeword", Context.MODE_PRIVATE)
         fun enabled(context: Context): Boolean = prefs(context).getBoolean("on", false)
