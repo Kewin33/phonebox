@@ -47,6 +47,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
     private val hide = Runnable { box?.let { (it.parent as? ViewGroup)?.removeView(it) }; box = null; shown = "" }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    @Volatile private var waiting = false // the laptop works on a request: a tap on the box stops it there
 
     /** Takes over after the wake word; false when no laptop address is set (the assistant opens as before). */
     fun takeOver(): Boolean {
@@ -82,7 +83,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { ping() }   // a soft ping: what you said is heard
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -92,7 +93,8 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
     }
 
     private fun send(said: String) {
-        show("„$said“\n\n…")
+        waiting = true
+        show("„$said“\n\n…  (tippen zum Stoppen)")
         val url = address(activity) + "?id=" + UUID.randomUUID()
         Thread {
             var reply = ""
@@ -110,6 +112,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
                 }
             }
             main.post {
+                waiting = false
                 if (!busy) return@post
                 shown = "„$said“\n\n$reply"
                 show(shown)
@@ -139,7 +142,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         val t = tts ?: return@runCatching
         val lang = java.util.Locale.getDefault().language
         t.voices?.filter { it.locale.language == lang && !it.features.contains("notInstalled") }
-            ?.maxWithOrNull(compareBy({ it.quality }, { it.isNetworkConnectionRequired }, { !it.name.contains("-local") }))
+            ?.maxWithOrNull(compareBy({ FEMALE.containsMatchIn(it.name) }, { it.quality }, { it.isNetworkConnectionRequired }, { !it.name.contains("-local") }))
             ?.let { t.voice = it }
     }
 
@@ -183,6 +186,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
             background = GradientDrawable().apply { setColor(0xE0202020.toInt()); cornerRadius = pad.toFloat() }
             setOnClickListener {
                 val wasBusy = busy
+                if (waiting) { waiting = false; stopOnLaptop() }
                 busy = false
                 release()
                 tts?.stop()
@@ -196,11 +200,30 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         view.text = text
     }
 
+    /** Tells the laptop's phone bridge to stop the answer that runs now (POST …/stop next to …/ask). */
+    private fun stopOnLaptop() {
+        val url = address(activity).replace(Regex("/ask$"), "/stop")
+        Thread {
+            runCatching {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 5_000
+                c.readTimeout = 5_000
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.outputStream.close()
+                c.responseCode
+                c.disconnect()
+            }
+        }.start()
+    }
+
     private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
 
     companion object {
         private const val SHOW_MS = 60_000L
         private const val RATE = 22050
+        /** Google's German voices are named by letter (de-de-x-dea-network); a, c, e and f are the female ones. */
+        private val FEMALE = Regex("-d[acef]-")
 
         /** A soft "ping": a 1 kHz sine with a short attack and a smooth decay, ~0.3 s. */
         private val PING: ShortArray by lazy {

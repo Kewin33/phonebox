@@ -20,6 +20,8 @@ android {
         // fork builds count up with the CI run, so each one installs as an update over the last
         versionCode = 58 * 1000 + 200 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) // +200: the phone already has 58108 from earlier builds
         versionName = "0.10.4"
+        // the phone is arm64; the other ABIs of the wake-word runtime (ONNX) made the APK 36 MB instead of 13
+        ndk { abiFilters += listOf("arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // fork: the phone is arm64; leaving out the other ABIs keeps ONNX Runtime from tripling the APK
         if (System.getenv("PHONEBOX_FORK_ABI") != null) ndk { abiFilters += System.getenv("PHONEBOX_FORK_ABI")!! }

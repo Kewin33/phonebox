@@ -1116,17 +1116,6 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { wakeWord.fire() }
         }
 
-        /** The phone's call and unread messages for the Notifications widget (see [PhoneInbox]). */
-        @JavascriptInterface
-        fun phoneInbox(key: String): String = if (ok(key)) PhoneInbox.json(applicationContext) else "null"
-
-        /** A row of that list: opens the chat of the newest message. */
-        @JavascriptInterface
-        fun phoneInboxOpen(key: String, pkg: String) {
-            if (!ok(key)) return
-            runOnUiThread { runCatching { PhoneInbox.open(this@MainActivity, pkg) } }
-        }
-
         /**
          * A row of the GitHub widget: opens that pull request in the phone's GitHub app, or its browser without one.
          * The panel passes only the repository and number the agent reported, and the address is built here, so the
