@@ -1108,6 +1108,13 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
         }
 
+        /** The Hey Claude widget: the same as saying the wake phrase. */
+        @JavascriptInterface
+        fun heyClaude(key: String) {
+            if (!ok(key)) return
+            runOnUiThread { wakeWord.fire() }
+        }
+
         /**
          * A row of the GitHub widget: opens that pull request in the phone's GitHub app, or its browser without one.
          * The panel passes only the repository and number the agent reported, and the address is built here, so the

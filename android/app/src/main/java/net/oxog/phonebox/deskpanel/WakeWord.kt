@@ -92,8 +92,7 @@ class WakeWord(private val activity: Activity, private val handOff: () -> Boolea
                         if (now - lastFire > 3000) {
                             lastFire = now
                             heard = "Hey Claude (%.2f)".format(score)
-                            // handOff (LaptopVoice) may take the request instead of the phone's assistant
-                            main.post { stop(); status = "heard it"; if (!handOff()) openAssistant() }
+                            main.post { fire() }
                             break
                         }
                     }
@@ -106,6 +105,14 @@ class WakeWord(private val activity: Activity, private val handOff: () -> Boolea
         } finally {
             rec?.let { runCatching { it.stop() }; it.release() }
         }
+    }
+
+    /** The wake phrase was heard, or the Hey Claude widget tapped. Main thread. handOff (LaptopVoice) may take the
+     *  request instead of the phone's assistant. */
+    fun fire() {
+        stop()
+        status = "heard it"
+        if (!handOff()) openAssistant()
     }
 
     private fun openAssistant() {
