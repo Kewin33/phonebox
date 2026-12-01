@@ -52,7 +52,7 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
     fun takeOver(): Boolean {
         if (busy) return true
         if (address(activity).isBlank() || !SpeechRecognizer.isRecognitionAvailable(activity)) return false
-        if (tts == null) tts = TextToSpeech(activity.applicationContext) { ttsReady = it == TextToSpeech.SUCCESS }
+        if (tts == null) tts = TextToSpeech(activity.applicationContext) { ttsReady = it == TextToSpeech.SUCCESS; if (ttsReady) pickVoice() }
         busy = true
         shown = ""
         listen(followUp = false)
@@ -129,6 +129,18 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         val stream = if (c.responseCode < 400) c.inputStream else c.errorStream
         val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
         return runCatching { JSONObject(body).getString("reply") }.getOrDefault("HTTP ${c.responseCode}")
+    }
+
+    /**
+     * The most natural voice for the phone's language: the engine's highest quality (Google's network voices sound far more
+     * natural than the offline ones; without a connection the engine falls back by itself).
+     */
+    private fun pickVoice() = runCatching {
+        val t = tts ?: return@runCatching
+        val lang = java.util.Locale.getDefault().language
+        t.voices?.filter { it.locale.language == lang && !it.features.contains("notInstalled") }
+            ?.maxWithOrNull(compareBy({ it.quality }, { it.isNetworkConnectionRequired }, { !it.name.contains("-local") }))
+            ?.let { t.voice = it }
     }
 
     /** Reads [text] aloud, then runs [then] (also when there is no text-to-speech). */

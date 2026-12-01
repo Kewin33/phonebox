@@ -1,4 +1,5 @@
 import { heyClaudeKey } from './heyclaude.js';
+import { phoneInboxJson, phoneInboxRows } from './phoneinbox.js';
 import { $, API, D, LEVEL_COLOR, alarmWake, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
@@ -1992,14 +1993,16 @@ W.inbox = {
     let shown = '';
     return {
       update(kind) {
-        const key = D.notes.length + ':' + (D.notes[0]?.at || 0) + ':' + Math.floor(Date.now() / 60000);
-        if (key === shown && kind === 'tick') return;
+        const phone = phoneInboxJson(); // fork: the phone's call and unread messages on top
+        const key = D.notes.length + ':' + (D.notes[0]?.at || 0) + ':' + Math.floor(Date.now() / 60000) + ':' + phone;
+        if (key === shown && kind === 'tick' && !/"since":[1-9]/.test(phone)) return;
         shown = key;
-        list.replaceChildren(...(D.notes.length ? D.notes.map((n) => {
+        const phoneRows = phoneInboxRows(phone);
+        list.replaceChildren(...phoneRows, ...(D.notes.length ? D.notes.map((n) => {
           const e = h('div', 'ib-i', h('div', 'ib-h', h('b', null, n.title || n.text), h('span', null, ago(n.at))), n.title && n.text ? h('div', 'ib-t', n.text) : null);
           e.style.setProperty('--lc', LEVEL_COLOR[n.level] || 'var(--dim)');
           return e;
-        }) : [h('div', 'empty', t('w.notifyEmpty'))]));
+        }) : phoneRows.length ? [] : [h('div', 'empty', t('w.notifyEmpty'))]));
       },
     };
   },

@@ -210,6 +210,9 @@ class PhoneNotificationListener : NotificationListenerService() {
         /** The notification switch was turned on while the listener was already bound (for the phone's music): note the calls in progress. */
         fun seedCalls() { bound?.seedRunningCalls() }
 
+        /** The notifications shown right now (fork: the phone's own Notifications widget, see [PhoneInbox]). */
+        fun active(): List<StatusBarNotification> = try { bound?.activeNotifications?.toList().orEmpty() } catch (_: Exception) { emptyList() }
+
         /**
          * Forgets the calls being tracked. With the notification switch off the listener may stay bound (for the phone's music)
          * and then ignores removals, so a call that ends meanwhile would stay in the list and a later call under the same key
