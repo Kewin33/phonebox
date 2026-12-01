@@ -85,9 +85,7 @@ class BridgeActivity : Activity() {
                 NotificationOutcome.UNREACHABLE -> R.string.bridge_last_failed
             })
             paint(lastDot, when (outcome) { NotificationOutcome.OK -> good; NotificationOutcome.NONE -> grey; NotificationOutcome.MAC_OFF -> bad; NotificationOutcome.UNREACHABLE -> wait })
-            wakeStatus.text = "Status: " + WakeWord.status + " · bester Wert: " + "%.3f".format(WakeWord.best) + " · Blöcke: " + WakeWord.chunks + " · Pegel: " + WakeWord.level + (if (WakeWord.lastError.isNotBlank()) " · Fehler: " + WakeWord.lastError else "") + (if (WakeWord.opened.isNotBlank()) "
-Geöffnet: " + WakeWord.opened else "") + (if (WakeWord.shortcutSeen.isNotBlank()) "
-Shortcuts: " + WakeWord.shortcutSeen else "") + (if (WakeWord.heard.isNotBlank()) " · erkannt: " + WakeWord.heard else "")
+            wakeStatus.text = "Status: " + WakeWord.status + " · bester Wert: " + "%.3f".format(WakeWord.best) + " · Blöcke: " + WakeWord.chunks + " · Pegel: " + WakeWord.level + (if (WakeWord.lastError.isNotBlank()) " · Fehler: " + WakeWord.lastError else "") + (if (WakeWord.opened.isNotBlank()) "\nGeöffnet: " + WakeWord.opened else "") + (if (WakeWord.shortcutSeen.isNotBlank()) "\nShortcuts: " + WakeWord.shortcutSeen else "") + (if (WakeWord.heard.isNotBlank()) " · erkannt: " + WakeWord.heard else "")
             handler.postDelayed(this, 1000)
         }
     }
