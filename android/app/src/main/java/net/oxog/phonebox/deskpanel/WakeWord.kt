@@ -125,7 +125,7 @@ class WakeWord(private val activity: Activity) {
      * openWakeWord's streaming pipeline, as in its Python reference: every 80 ms chunk adds melspectrogram frames,
      * the newest 76 frames become one 96-value speech embedding, and the newest 16 embeddings are scored.
      */
-    private class Detector(context: Context) : AutoCloseable {
+    private class Detector(private val context: Context) : AutoCloseable {
         private val env = OrtEnvironment.getEnvironment()
         private fun session(name: String): OrtSession =
             env.createSession(context.assets.open("wakeword/$name").use { it.readBytes() }, OrtSession.SessionOptions())
