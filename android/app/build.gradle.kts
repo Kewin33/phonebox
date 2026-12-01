@@ -18,7 +18,7 @@ android {
         minSdk = 21 // Android 5.0; see CONTRIBUTING.md before changing it
         targetSdk = 35
         // fork builds count up with the CI run, so each one installs as an update over the last
-        versionCode = 58 * 1000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        versionCode = 58 * 1000 + 200 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) // +200: the phone already has 58108 from earlier builds
         versionName = "0.10.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // fork: the phone is arm64; leaving out the other ABIs keeps ONNX Runtime from tripling the APK
