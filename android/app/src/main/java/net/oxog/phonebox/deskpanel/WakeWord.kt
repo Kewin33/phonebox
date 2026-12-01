@@ -103,14 +103,31 @@ class WakeWord(private val activity: Activity) {
     }
 
     private fun openAssistant() {
-        // ACTION_VOICE_COMMAND opens the default assistant (Claude when it is chosen) ready to listen; ASSIST as a fallback
-        for (action in listOf(Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST)) {
+        // ACTION_ASSIST aimed at the app chosen as the digital assistant (Settings › Assistant), so no chooser appears.
+        // ACTION_VOICE_COMMAND is no use here: on MIUI it opens the assistant settings instead.
+        val assistant = assistantPackage(activity)
+        val tries = listOfNotNull(
+            assistant?.let { Intent(Intent.ACTION_ASSIST).setPackage(it) },
+            assistant?.let { activity.packageManager.getLaunchIntentForPackage(it) },
+            Intent(Intent.ACTION_ASSIST),
+        )
+        for (intent in tries) {
             try {
-                activity.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 return
             } catch (_: ActivityNotFoundException) {
             } catch (_: SecurityException) {}
         }
+    }
+
+    /** The package of the default digital assistant, from the secure settings Android keeps it in. */
+    private fun assistantPackage(context: Context): String? {
+        for (key in listOf("assistant", "voice_interaction_service")) {
+            val value = runCatching { android.provider.Settings.Secure.getString(context.contentResolver, key) }.getOrNull()
+            val component = value?.takeIf { it.isNotBlank() }?.let { android.content.ComponentName.unflattenFromString(it) }
+            if (component != null) return component.packageName
+        }
+        return null
     }
 
     private fun stop() {
