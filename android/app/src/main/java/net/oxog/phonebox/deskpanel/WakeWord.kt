@@ -111,6 +111,8 @@ class WakeWord(private val activity: Activity) {
         // ACTION_ASSIST aimed at the app chosen as the digital assistant (Settings › Assistant), so no chooser appears.
         // ACTION_VOICE_COMMAND is no use here: on MIUI it opens the assistant settings instead.
         val assistant = assistantPackage(activity)
+        // As the phone's home app the panel may start other apps' shortcuts, Claude's "voice mode" one included
+        if (assistant != null && startVoiceShortcutAsLauncher(assistant)) return
         val tries = listOfNotNull(
             // the assistant's own "voice mode" app shortcut (Claude: "Sprachmodus starten"), straight into voice mode
             assistant?.let { voiceShortcut(activity, it) },
@@ -128,6 +130,32 @@ class WakeWord(private val activity: Activity) {
             } catch (e: SecurityException) {
                 lastError = "open: SecurityException (${intent.component?.className ?: intent.action})"
             }
+        }
+    }
+
+    /**
+     * Starts [pkg]'s "voice" shortcut through LauncherApps, which Android allows only the default home app to do.
+     * Returns false (and leaves the reason on the screen) when the panel is not the home app or there is no such shortcut.
+     */
+    private fun startVoiceShortcutAsLauncher(pkg: String): Boolean {
+        if (Build.VERSION.SDK_INT < 25) return false
+        val apps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps ?: return false
+        return try {
+            if (!apps.hasShortcutHostPermission()) { lastError = "Sprachmodus: PhoneBox ist nicht der Startbildschirm"; return false }
+            val q = android.content.pm.LauncherApps.ShortcutQuery().setPackage(pkg).setQueryFlags(
+                android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            val all = apps.getShortcuts(q, android.os.Process.myUserHandle()).orEmpty()
+            shortcutSeen = all.joinToString(" | ") { "${it.id}: ${it.shortLabel}" }.take(300)
+            val voice = all.firstOrNull { s -> listOf(s.id, s.shortLabel?.toString(), s.longLabel?.toString()).any { t -> t != null && ("voice" in t.lowercase() || "sprach" in t.lowercase()) } }
+                ?: run { lastError = "Sprachmodus: keine Verknüpfung gefunden"; return false }
+            apps.startShortcut(pkg, voice.id, null, null, android.os.Process.myUserHandle())
+            opened = "Verknüpfung ${voice.id}"
+            true
+        } catch (e: Exception) {
+            lastError = "Sprachmodus: " + e.javaClass.simpleName + " " + (e.message ?: "")
+            false
         }
     }
 
