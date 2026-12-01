@@ -27,7 +27,7 @@ import java.nio.FloatBuffer
  * Detection is openWakeWord: three small ONNX models shipped in the app's assets (melspectrogram → speech embedding →
  * a "hey claude" classifier trained for this fork). Audio never leaves the phone, no text is produced, nothing is stored.
  */
-class WakeWord(private val activity: Activity) {
+class WakeWord(private val activity: Activity, private val handOff: () -> Boolean = { false }) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var worker: Thread? = null
     @Volatile private var running = false
@@ -92,7 +92,8 @@ class WakeWord(private val activity: Activity) {
                         if (now - lastFire > 3000) {
                             lastFire = now
                             heard = "Hey Claude (%.2f)".format(score)
-                            main.post { stop(); status = "heard it, opening the assistant"; openAssistant() }
+                            // handOff (LaptopVoice) may take the request instead of the phone's assistant
+                            main.post { stop(); status = "heard it"; if (!handOff()) openAssistant() }
                             break
                         }
                     }

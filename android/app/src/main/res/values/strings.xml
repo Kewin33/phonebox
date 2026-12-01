@@ -58,4 +58,5 @@
     <string name="bridge_send_unknown">No answer from the Mac: the text may have arrived. Check on the Mac before sending it again.</string>
     <string name="wake_switch" tools:ignore="MissingTranslation">“Hey Claude” wake word</string>
     <string name="wake_help" tools:ignore="MissingTranslation">While the panel is on screen, saying “Hey Claude” opens the phone’s digital assistant (choose Claude in Android’s settings). Recognition runs offline on the phone with a small model built into the app. The microphone is off whenever the panel is not on screen.</string>
+    <string name="wake_laptop_help" tools:ignore="MissingTranslation">Laptop address (optional): with one set, what you say after “Hey Claude” goes to that computer (claude-voice phone_bridge.py) instead of opening the assistant, and the answer shows on the panel.</string>
 </resources>

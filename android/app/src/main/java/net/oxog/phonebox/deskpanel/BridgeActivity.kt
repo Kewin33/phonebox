@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -179,6 +180,21 @@ class BridgeActivity : Activity() {
             },
             label(getString(R.string.wake_help), 13f, mutedColor),
             label("", 13f, textColor).also { wakeStatus = it },
+            // LaptopVoice: with an address here, the request after "Hey Claude" goes to the laptop instead
+            label(getString(R.string.wake_laptop_help), 13f, mutedColor),
+            EditText(this).apply {
+                hint = "http://100.x.y.z:8766/…/ask"
+                setText(LaptopVoice.address(this@BridgeActivity))
+                setTextColor(textColor)
+                textSize = 14f
+                isSingleLine = true
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun afterTextChanged(s: android.text.Editable?) = LaptopVoice.setAddress(this@BridgeActivity, s.toString())
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                })
+            },
         ), 16)
         // ---- the clipboard
         add(card(
