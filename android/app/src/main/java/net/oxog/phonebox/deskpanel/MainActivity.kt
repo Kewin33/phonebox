@@ -80,8 +80,8 @@ class MainActivity : Activity(), SensorEventListener {
     // Set first in onDestroy: dictation and stream callbacks already queued on the UI thread then skip the destroyed WebView.
     private var destroyed = false
     private val dictation by lazy { Dictation(this, { script -> if (!destroyed) web.evaluateJavascript(script, null) }) { wakeWord.hold(false) } }
-    private val wakeWord by lazy { WakeWord(this) { laptopVoice.takeOver().also { if (it) wakeWord.hold(true) } } }
-    private val laptopVoice by lazy { LaptopVoice(this) { wakeWord.hold(false) } } // "Hey Claude" → laptop, when set
+    private val wakeWord: WakeWord by lazy { WakeWord(this) { laptopVoice.takeOver().also { if (it) wakeWord.hold(true) } } }
+    private val laptopVoice: LaptopVoice by lazy { LaptopVoice(this) { wakeWord.hold(false) } } // "Hey Claude" → laptop, when set
     private lateinit var link: AgentLink
     private lateinit var stream: AgentStream
     @Volatile private var resumed = false
