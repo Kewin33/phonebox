@@ -89,18 +89,14 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
 
     private fun send(said: String) {
         waiting = true
-        show("„$said“
-
-…  (tippen zum Stoppen)")
+        show("„$said“\n\n…  (tippen zum Stoppen)")
         val id = UUID.randomUUID().toString()
         Thread {
             val reply = ask(said, id)
             main.post {
                 waiting = false
                 if (!busy) return@post
-                shown = "„$said“
-
-$reply"
+                shown = "„$said“\n\n$reply"
                 show(shown)
                 speak(reply) { if (busy) { if (activity.hasWindowFocus()) listen(followUp = true) else end(true) } }
             }
