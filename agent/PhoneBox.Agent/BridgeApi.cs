@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Primitives;
 
@@ -34,6 +35,23 @@ internal static class BridgeApi
         // the Settings page's test button; not on the Wi-Fi allow-list (Lan.cs), so only this computer can ask for it
         app.MapPost("/api/bridge/notification/test", (HttpContext ctx) =>
             PostTestNotification(ctx.RequestServices.GetService<NotificationBridge>(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        // fork: "Hey Claude" (ClaudeVoice). The text is Claude's next prompt, so it stays off until Claude.PhoneVoice is on
+        app.MapPost("/api/bridge/claude", async (HttpContext ctx, ConfigStore cfg, ClaudeVoice claude) =>
+        {
+            if (!Authorized(gate, ctx)) return Results.Json(new { error = "not allowed here" }, statusCode: 403);
+            if (!cfg.Get().Claude.PhoneVoice) return Results.Json(new { error = "off" }, statusCode: 403);
+            if (ctx.Request.ContentLength is null or > 16_384) return Results.Json(new { error = RequestTooLarge }, statusCode: 413);
+            using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
+            var text = (await reader.ReadToEndAsync()).Trim();
+            if (text.Length == 0) return Results.Json(new { error = "empty" }, statusCode: 400);
+            return Results.Json(new { reply = await claude.AskAsync(ctx.Request.Query["id"].ToString(), text) });
+        });
+        app.MapPost("/api/bridge/claude/stop", (HttpContext ctx, ClaudeVoice claude) =>
+        {
+            if (!Authorized(gate, ctx)) return Results.Json(new { error = "not allowed here" }, statusCode: 403);
+            claude.Stop();
+            return Results.Json(new { ok = true });
+        });
         app.MapGet("/api/bridge/stream", async (HttpContext ctx, ConfigStore cfg, BridgeStream bridge, IHostApplicationLifetime life) =>
         {
             // what the request came with, so the open stream can be checked again with exactly that (see StreamAsync)

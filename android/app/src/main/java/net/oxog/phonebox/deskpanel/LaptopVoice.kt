@@ -21,23 +21,17 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.json.JSONObject
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 
 /**
- * "Hey Claude" → laptop: instead of opening the phone's assistant, the wake word (or the Hey Claude key) hands over
- * here when a laptop address is set on the Phone bridge screen. A soft ping says the phone listens; one request is
- * heard with the phone's speech recognizer, sent as plain text to that address (claude-voice's phone_bridge.py, over
- * Tailscale or the home network), and what was said plus the reply show in a box at the bottom of the panel while
- * the reply is read aloud. Then it pings and listens once more for a follow-up question; silence ends the conversation.
- * Tap the box to close it (stops listening and speaking).
+ * "Hey Claude" → the PC: instead of opening the phone's assistant, the wake word (or the Hey Claude key) hands over here.
+ * A soft ping says the phone listens; one request is heard with the phone's speech recognizer and sent to the paired
+ * PC's agent (POST /api/bridge/claude, over the panel's own USB or Wi-Fi link), which answers with a claude -p there
+ * (ClaudeVoice.cs). What was said and the reply show in a box at the bottom of the panel while the reply is read aloud.
+ * Then it pings and listens once more for a follow-up question; silence ends the conversation. Tap the box to close it
+ * (stops listening and speaking); while the PC works, the tap stops Claude there too.
  *
- * While Claude works in other apps this app is in the background and the system may cut its connection; the request
- * carries an id, so it is simply asked again once the panel is back in front and the laptop answers from its result.
- *
- * [onDone] runs when the conversation is over (the wake word takes the microphone back). Nothing is stored but the address.
+ * [onDone] runs when the conversation is over (the wake word takes the microphone back). Only the chosen voice is stored.
  */
 class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -50,10 +44,10 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
     private var ttsReady = false
     @Volatile private var waiting = false // the laptop works on a request: a tap on the box stops it there
 
-    /** Takes over after the wake word; false when no laptop address is set (the assistant opens as before). */
+    /** Takes over after the wake word; false without a speech recognizer (the assistant opens as before). */
     fun takeOver(): Boolean {
         if (busy) return true
-        if (address(activity).isBlank() || !SpeechRecognizer.isRecognitionAvailable(activity)) return false
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) return false
         if (tts == null) tts = TextToSpeech(activity.applicationContext) { ttsReady = it == TextToSpeech.SUCCESS; if (ttsReady) pickVoice() }
         busy = true
         shown = ""
@@ -95,44 +89,41 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
 
     private fun send(said: String) {
         waiting = true
-        show("„$said“\n\n…  (tippen zum Stoppen)")
-        val url = address(activity) + "?id=" + UUID.randomUUID()
+        show("„$said“
+
+…  (tippen zum Stoppen)")
+        val id = UUID.randomUUID().toString()
         Thread {
-            var reply = ""
-            for (attempt in 1..5) {
-                if (!busy) return@Thread
-                try {
-                    reply = post(url, said)
-                    break
-                } catch (e: IOException) {
-                    reply = "Laptop not reachable (${e.javaClass.simpleName})"
-                    // in the background the connection is cut: ask again (same id) once the panel is in front
-                    Thread.sleep(1_000)
-                    var waited = 0
-                    while (busy && !activity.hasWindowFocus() && waited < 300) { Thread.sleep(1_000); waited++ }
-                }
-            }
+            val reply = ask(said, id)
             main.post {
                 waiting = false
                 if (!busy) return@post
-                shown = "„$said“\n\n$reply"
+                shown = "„$said“
+
+$reply"
                 show(shown)
                 speak(reply) { if (busy) { if (activity.hasWindowFocus()) listen(followUp = true) else end(true) } }
             }
         }.start()
     }
 
-    private fun post(url: String, said: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 5_000
-        c.readTimeout = 600_000   // Claude may work on the phone for a while
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-        c.outputStream.use { it.write(said.toByteArray()) }
-        val stream = if (c.responseCode < 400) c.inputStream else c.errorStream
-        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        return runCatching { JSONObject(body).getString("reply") }.getOrDefault("HTTP ${c.responseCode}")
+    /** One request to the PC's agent; the id lets it answer a repeat (USB failing over to Wi-Fi) without running it twice. */
+    private fun ask(said: String, id: String): String {
+        val link = AgentLink(activity.applicationContext)
+        return try {
+            val r = link.request("POST", "/api/bridge/claude?id=$id", said.toByteArray(), "text/plain; charset=utf-8", 600_000)
+            val body = r.body.bufferedReader().use { it.readText() }
+            when {
+                r.code == 200 -> runCatching { JSONObject(body).getString("reply") }.getOrDefault("(keine Antwort)")
+                r.code == 503 -> "PC nicht erreichbar."
+                r.code == 403 && body.contains("\"off\"") -> "Hey Claude ist am PC ausgeschaltet."
+                else -> "PC: HTTP ${r.code}"
+            }
+        } catch (e: Exception) {
+            "PC nicht erreichbar (${e.javaClass.simpleName})."
+        } finally {
+            link.close()
+        }
     }
 
     /**
@@ -201,20 +192,12 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
         view.text = text
     }
 
-    /** Tells the laptop's phone bridge to stop the answer that runs now (POST …/stop next to …/ask). */
+    /** Tells the PC to stop the answer that runs now. */
     private fun stopOnLaptop() {
-        val url = address(activity).replace(Regex("/ask$"), "/stop")
         Thread {
-            runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 5_000
-                c.readTimeout = 5_000
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.outputStream.close()
-                c.responseCode
-                c.disconnect()
-            }
+            val link = AgentLink(activity.applicationContext)
+            runCatching { link.request("POST", "/api/bridge/claude/stop", ByteArray(0), "text/plain").body.close() }
+            link.close()
         }.start()
     }
 
@@ -278,7 +261,5 @@ class LaptopVoice(private val activity: Activity, private val onDone: () -> Unit
                 engine.speak("Hallo, so klinge ich jetzt.", TextToSpeech.QUEUE_FLUSH, null, "sample")
             }
         }
-        fun address(context: Context): String = prefs(context).getString("laptop", "") ?: ""
-        fun setAddress(context: Context, url: String) { prefs(context).edit().putString("laptop", url.trim()).apply() }
     }
 }
