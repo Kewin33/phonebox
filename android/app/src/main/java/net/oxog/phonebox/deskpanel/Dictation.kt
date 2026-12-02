@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * cancel act only on the session they name, so one widget can never end another's. A sandboxed widget frame never
  * sees the results. Nothing is stored. SpeechRecognizer must be used on the main thread, so every entry point posts there.
  */
-class Dictation(private val activity: Activity, private val js: (String) -> Unit) {
+class Dictation(private val activity: Activity, private val js: (String) -> Unit, private val onIdle: () -> Unit = {}) {
     private val main = Handler(Looper.getMainLooper())
     private val ids = AtomicInteger()
     private var recognizer: SpeechRecognizer? = null
@@ -120,6 +120,7 @@ class Dictation(private val activity: Activity, private val js: (String) -> Unit
         recognizer?.let { it.cancel(); it.destroy() }
         recognizer = null
         session = 0
+        onIdle()
     }
 
     private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""

@@ -38,6 +38,7 @@ class BridgeActivity : Activity() {
     private lateinit var restrictedHelp: TextView
     private lateinit var appInfoButton: Button
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var wakeStatus: TextView
     private val theme by lazy { BridgeTheme(this) }
     private fun dp(v: Int) = theme.dp(v)
     private val textColor get() = theme.text
@@ -84,6 +85,7 @@ class BridgeActivity : Activity() {
                 NotificationOutcome.UNREACHABLE -> R.string.bridge_last_failed
             })
             paint(lastDot, when (outcome) { NotificationOutcome.OK -> good; NotificationOutcome.NONE -> grey; NotificationOutcome.MAC_OFF -> bad; NotificationOutcome.UNREACHABLE -> wait })
+            wakeStatus.text = "Status: " + WakeWord.status + " · bester Wert: " + "%.3f".format(WakeWord.best) + " · Blöcke: " + WakeWord.chunks + " · Pegel: " + WakeWord.level + (if (WakeWord.lastError.isNotBlank()) " · Fehler: " + WakeWord.lastError else "") + (if (WakeWord.opened.isNotBlank()) "\nGeöffnet: " + WakeWord.opened else "") + (if (WakeWord.shortcutSeen.isNotBlank()) "\nShortcuts: " + WakeWord.shortcutSeen else "") + (if (WakeWord.heard.isNotBlank()) " · erkannt: " + WakeWord.heard else "")
             handler.postDelayed(this, 1000)
         }
     }
@@ -127,6 +129,8 @@ class BridgeActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    private var voiceButton: Button? = null
+
     private fun secondaryButton(text: String, onClick: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
@@ -168,6 +172,20 @@ class BridgeActivity : Activity() {
         fun add(view: View, top: Int = 0) = column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) })
         add(label(getString(R.string.bridge_title), 28f, textColor, bold = true))
 
+        // ---- "Hey Claude": the wake phrase opens the phone's digital assistant while the panel is on screen
+        add(card(
+            switchRow(getString(R.string.wake_switch), WakeWord.enabled(this)) { on ->
+                WakeWord.setEnabled(this, on)
+                if (on && Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+            },
+            label(getString(R.string.wake_help), 13f, mutedColor),
+            label("", 13f, textColor).also { wakeStatus = it },
+            // the voice of the reply: each tap speaks a sample in the next German voice and keeps it
+            secondaryButton(LaptopVoice.voiceLabel(this@BridgeActivity)) {
+                LaptopVoice.tryNextVoice(this@BridgeActivity) { text -> runOnUiThread { voiceButton?.text = text } }
+            }.also { voiceButton = it },
+        ), 16)
         // ---- the clipboard
         add(card(
             switchRow(getString(R.string.bridge_clipboard_switch), BridgePrefs.clipboardEnabled(this)) { on ->

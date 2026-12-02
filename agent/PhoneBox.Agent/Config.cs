@@ -419,6 +419,10 @@ public sealed class ClaudeConfig
     /// Claude Code acts on, like a reply (<see cref="ReplyOnStop"/>), so it stays off until you turn it on.</summary>
     [JsonConverter(typeof(OptInBoolJsonConverter))]
     public bool TypedAnswers { get; set; }
+    /// <summary>Fork: send what is said after "Hey Claude" on the phone to a claude -p on this computer, with Claude Code's
+    /// own MCP servers and permissions (see ClaudeVoice). The phone then instructs Claude, so it stays off until you turn it on.</summary>
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool PhoneVoice { get; set; }
     /// <summary>Show each Claude Code chat's title on the phone. The title is the name you gave the chat or the one
     /// Claude Code wrote, which it often draws from your first prompt, so it stays off until you turn it on.</summary>
     public bool ShareSessionTitles { get; set; }
