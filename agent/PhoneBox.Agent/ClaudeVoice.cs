@@ -6,7 +6,7 @@ namespace PhoneBox.Agent;
 
 /// <summary>
 /// Fork: "Hey Claude" on the phone. What was said goes to one long-running <c>claude -p</c> on this computer, with the
-/// same MCP servers, tools and permission settings as Claude Code itself (only the permission mode is set: auto, since
+/// same MCP servers, tools and permission settings as Claude Code itself, plus Claude in Chrome (only the permission mode is set: auto, since
 /// nobody can answer a prompt), and the conversation continues across requests and agent restarts. The reply goes
 /// back to the phone, which shows it and reads it aloud. Off until Claude.PhoneVoice is on.
 /// </summary>
@@ -94,7 +94,7 @@ internal sealed class ClaudeVoice(ILogger<ClaudeVoice> log) : IDisposable
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
         };
         foreach (var arg in new[] { "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                     "--model", "claude-opus-5-5", "--effort", "low", "--permission-mode", "auto", "--append-system-prompt", Prompt })
+                     "--model", "claude-opus-5-5", "--effort", "low", "--permission-mode", "auto", "--chrome", "--append-system-prompt", Prompt })
             psi.ArgumentList.Add(arg);
         _session ??= File.Exists(SessionFile) ? File.ReadAllText(SessionFile).Trim() : null;
         if (!string.IsNullOrEmpty(_session)) { psi.ArgumentList.Add("--resume"); psi.ArgumentList.Add(_session); }
