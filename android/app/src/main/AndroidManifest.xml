@@ -29,6 +29,15 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- fork: "Hey Claude" → laptop reads the reply aloud -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- fork: the overview's Apps button opens the phone's own launcher -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <!-- No backup or transfer: the app's data holds the keys to the paired computers. allowBackup covers cloud backup;
@@ -93,6 +102,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+
+        <!-- Fork: the app drawer behind the overview's Apps button -->
+        <activity android:name=".AppsActivity" android:exported="false" android:label="Apps" android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!-- Phone bridge screen: the switches and status. Opened by the panel and the service's notification. -->
         <activity

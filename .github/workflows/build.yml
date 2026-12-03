@@ -30,6 +30,13 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle   # the Gradle distribution and dependencies, so a download hiccup does not fail the build
+      # Fork only: one fixed debug key from a repository secret, so each build installs over the last one.
+      # Without the secret (upstream, pull requests) the file is not written and Gradle uses its own debug key.
+      - name: Fixed debug key (fork)
+        env:
+          KEY_B64: ${{ secrets.FORK_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then echo "$KEY_B64" | base64 -d > android/app/fork-debug.keystore; fi
       - name: Check Android API compatibility and build debug APK
         working-directory: android
         run: |

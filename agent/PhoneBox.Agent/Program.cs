@@ -101,6 +101,7 @@ builder.Services.AddSingleton<PushStore>();
 builder.Services.AddSingleton<StockService>();
 // Phone bridge (macOS only): clipboard sharing with the paired phone. Every switch is off until Settings turns it on.
 builder.Services.AddSingleton<BridgeStream>();
+builder.Services.AddSingleton<ClaudeVoice>(); // fork: "Hey Claude" from the phone (off until Claude.PhoneVoice is on)
 #if !WINDOWS
 if (OperatingSystem.IsMacOS())
 {

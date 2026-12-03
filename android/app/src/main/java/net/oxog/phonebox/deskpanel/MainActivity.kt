@@ -82,7 +82,9 @@ class MainActivity : Activity(), SensorEventListener {
     }
     // Set first in onDestroy: dictation and stream callbacks already queued on the UI thread then skip the destroyed WebView.
     private var destroyed = false
-    private val dictation by lazy { Dictation(this) { script -> if (!destroyed) web.evaluateJavascript(script, null) } }
+    private val dictation by lazy { Dictation(this, { script -> if (!destroyed) web.evaluateJavascript(script, null) }) { wakeWord.hold(false) } }
+    private val wakeWord: WakeWord by lazy { WakeWord(this) { laptopVoice.takeOver().also { if (it) wakeWord.hold(true) } } }
+    private val laptopVoice: LaptopVoice by lazy { LaptopVoice(this) { wakeWord.hold(false) } } // "Hey Claude" → laptop, when set
     private lateinit var link: AgentLink
     private lateinit var stream: AgentStream
     @Volatile private var resumed = false
@@ -798,6 +800,12 @@ class MainActivity : Activity(), SensorEventListener {
         super.onResume()
         ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
         if (!hasWeb) return
+        wakeWord.resume() // "Hey Claude": listens only while the panel is on screen and its switch is on
+        // fork: a pin left over from earlier (Android keeps it across reinstalls) would stop the assistant from opening
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE) stopLockTask()
+        } catch (_: Exception) {}
         resumed = true
         if (standbyMode != "off") {
             standbyHandler.removeCallbacks(standbyTick)
@@ -842,6 +850,8 @@ class MainActivity : Activity(), SensorEventListener {
         link.searchesAutomatically = false
         PhoneMediaMonitor.onChange = null
         dictation.cancel(0) // the microphone is never left open behind another app or a dark screen
+        laptopVoice.cancel()
+        wakeWord.pause()
         sensors?.unregisterListener(this)
         sensorHandler.removeCallbacks(lightFlush)
         stream.stop()
@@ -865,6 +875,8 @@ class MainActivity : Activity(), SensorEventListener {
         standbyProbes.shutdownNow()
         fdChecks.shutdownNow()
         dictation.cancel(0)
+        wakeWord.destroy()
+        laptopVoice.shutdown()
         sensors?.unregisterListener(this)
         sensorHandler.removeCallbacks(lightFlush)
         stream.stop()
@@ -1160,11 +1172,28 @@ class MainActivity : Activity(), SensorEventListener {
             .put("proximity", sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null)
             .toString()
 
+        /**
+         * Fork: the overview's "Apps" button. With the panel set as the phone's home app this opens the phone's own
+         * launcher (any other HOME activity, the system one first), where all the other apps are.
+         */
+        @JavascriptInterface
+        fun openPhoneHome(key: String) {
+            if (!ok(key)) return
+            runOnUiThread { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
+        }
+
         /** The panel's overview button: opens the phone's own Phone bridge screen. */
         @JavascriptInterface
         fun openBridge(key: String) {
             if (!ok(key)) return
             runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
+        }
+
+        /** The Hey Claude widget: the same as saying the wake phrase. */
+        @JavascriptInterface
+        fun heyClaude(key: String) {
+            if (!ok(key)) return
+            runOnUiThread { wakeWord.fire() }
         }
 
         /**
@@ -1226,7 +1255,8 @@ class MainActivity : Activity(), SensorEventListener {
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val pinned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
                     else @Suppress("DEPRECATION") am.isInLockTaskMode
-                try { if (on && !pinned) startLockTask() else if (!on && pinned) stopLockTask() } catch (_: Exception) {}
+                // fork: the wake word has to open the assistant, which a pinned panel would block, so never pin
+                try { if (pinned) stopLockTask() } catch (_: Exception) {}
             }
         }
 
@@ -1314,7 +1344,7 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun listen(key: String, lang: String, offline: Boolean): Int =
-            if (!ok(key)) 0 else dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline)
+            if (!ok(key)) 0 else { wakeWord.hold(true); dictation.start(lang.take(20).filter { it.isLetterOrDigit() || it == '-' }, offline) }
 
         @JavascriptInterface
         fun stopListening(key: String, id: Int) { if (ok(key) && id > 0) dictation.stop(id) }
